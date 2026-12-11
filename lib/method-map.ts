@@ -1,6 +1,4 @@
-import type {MethodMap} from '@appium/types';
-
-import type {GeckoDriver} from './driver.js';
+import type {StringRecord} from '@appium/types';
 
 export const newMethodMap = {
   /**
@@ -20,7 +18,7 @@ export const newMethodMap = {
     POST: {
       command: 'installAddon',
       payloadParams: {
-        validate: (payloadData) =>
+        validate: (payloadData: StringRecord) =>
           !payloadData.addon && !payloadData.path && "Either 'addon' or 'path' must be provided",
         optional: ['addon', 'path', 'temporary', 'allowPrivateBrowsing'],
       },
@@ -37,4 +35,4 @@ export const newMethodMap = {
       command: 'takeFullScreenshot',
     },
   },
-} as const satisfies MethodMap<GeckoDriver, true>;
+} as const;

@@ -50,5 +50,4 @@ model {
   appium-geckodriver.driver -> appium-geckodriver.utils
   appium-geckodriver.gecko -> appium-geckodriver.constants
   appium-geckodriver.index -> appium-geckodriver.driver
-  appium-geckodriver.method-map -> appium-geckodriver.driver
 }
