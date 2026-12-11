@@ -34,10 +34,6 @@ model {
       description 'Appium Doctor checks for the environment. Independent of the driver.'
       metadata { paths 'lib/doctor/**' }
     }
-    logger = component 'logger.ts' {
-      description 'The shared logger instance, used by the install script.'
-      metadata { paths 'lib/logger.ts' }
-    }
     index = component 'index.ts' {
       description 'The public entry point: exports the driver class.'
       metadata { paths 'lib/index.ts' }
