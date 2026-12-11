@@ -1,4 +1,5 @@
 import type {
+  MethodMap,
   RouteMatcher,
   DefaultCreateSessionResult,
   InitialOpts,
@@ -28,7 +29,8 @@ export class GeckoDriver
   extends BaseDriver<GeckoConstraints, StringRecord>
   implements ExternalDriver<GeckoConstraints, string, StringRecord>
 {
-  static newMethodMap = newMethodMap;
+  // Compile-time check that every route maps to a command of this class
+  static newMethodMap = newMethodMap satisfies MethodMap<GeckoDriver, true>;
 
   public proxyReqRes: (...args: any) => any = null as any;
 

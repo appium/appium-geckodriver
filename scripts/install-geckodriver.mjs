@@ -5,13 +5,14 @@ import {homedir, tmpdir} from 'node:os';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
 
+import {logger} from 'appium/support.js';
 import axios from 'axios';
 import * as semver from 'semver';
 import {exec} from 'teen_process';
 
-import {log} from '../build/lib/logger.js';
 import {downloadToFile, mkdirp, extractFileFromTarGz, extractFileFromZip} from '../build/lib/utils.js';
 
+const log = logger.getLogger('GeckoDriver');
 const STABLE_VERSION = 'stable';
 const EXT_TAR_GZ = '.tar.gz';
 const EXT_ZIP = '.zip';

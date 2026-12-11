@@ -1,6 +1,6 @@
-import {system, fs, doctor} from '@appium/support';
 import type {IDoctorCheck, AppiumLogger, DoctorCheckResult} from '@appium/types';
 import {getAndroidBinaryPath, getSdkRootFromEnv} from 'appium-adb';
+import {system, fs, doctor} from 'appium/support.js';
 
 const ENVIRONMENT_VARS_TUTORIAL_URL = 'https://github.com/appium/java-client/blob/master/docs/environment.md';
 const ANDROID_SDK_LINK1 = 'https://developer.android.com/studio#cmdline-tools';

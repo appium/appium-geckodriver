@@ -1,0 +1,53 @@
+// Architecture of appium-geckodriver.
+// Each component owns the files in `metadata.paths`; each `a -> b` below ALLOWS a to import b.
+model {
+  appium-geckodriver = container 'appium-geckodriver' {
+    driver = component 'driver.ts' {
+      description 'The GeckoDriver class: session lifecycle and capabilities, proxying to geckodriver.'
+      metadata { paths 'lib/driver.ts' }
+    }
+    commands = component 'commands' {
+      description 'The driver commands, written as functions bound to the driver instance.'
+      metadata { paths 'lib/commands/**' }
+    }
+    gecko = component 'gecko.ts' {
+      description 'Starts and stops the geckodriver process and talks to it, on the host or an Android device.'
+      metadata { paths 'lib/gecko.ts' }
+    }
+    method-map = component 'method-map.ts' {
+      description 'The vendor-specific WebDriver routes the driver adds on top of the base protocol.'
+      metadata { paths 'lib/method-map.ts' }
+    }
+    desired-caps = component 'desired-caps.ts' {
+      description 'Capability constraints of the driver.'
+      metadata { paths 'lib/desired-caps.ts' }
+    }
+    constants = component 'constants.ts' {
+      description 'Shared constants.'
+      metadata { paths 'lib/constants.ts' }
+    }
+    utils = component 'utils.ts' {
+      description 'Generic helpers. Knows nothing about the driver class.'
+      metadata { paths 'lib/utils.ts' }
+    }
+    doctor = component 'doctor' {
+      description 'Appium Doctor checks for the environment. Independent of the driver.'
+      metadata { paths 'lib/doctor/**' }
+    }
+    index = component 'index.ts' {
+      description 'The public entry point: exports the driver class.'
+      metadata { paths 'lib/index.ts' }
+    }
+  }
+
+  appium-geckodriver.commands -> appium-geckodriver.driver
+  appium-geckodriver.desired-caps -> appium-geckodriver.constants
+  appium-geckodriver.driver -> appium-geckodriver.commands
+  appium-geckodriver.driver -> appium-geckodriver.constants
+  appium-geckodriver.driver -> appium-geckodriver.desired-caps
+  appium-geckodriver.driver -> appium-geckodriver.gecko
+  appium-geckodriver.driver -> appium-geckodriver.method-map
+  appium-geckodriver.driver -> appium-geckodriver.utils
+  appium-geckodriver.gecko -> appium-geckodriver.constants
+  appium-geckodriver.index -> appium-geckodriver.driver
+}

@@ -1,5 +1,5 @@
-import {system, doctor} from '@appium/support';
 import type {AppiumLogger, DoctorCheckResult, IDoctorCheck} from '@appium/types';
+import {system, doctor} from 'appium/support.js';
 
 import {resolveExecutablePath} from './utils.js';
 

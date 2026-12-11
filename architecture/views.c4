@@ -1,0 +1,6 @@
+views {
+  view components of appium-geckodriver {
+    title 'Components of appium-geckodriver'
+    include appium-geckodriver.*
+  }
+}
