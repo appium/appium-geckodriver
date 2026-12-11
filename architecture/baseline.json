@@ -1,0 +1,16 @@
+{
+  "boundaries": [],
+  "cycles": {
+    "runtime": [],
+    "typeOnly": [
+      {
+        "cycle": ["lib/commands/find.ts", "lib/driver.ts"],
+        "reason": "Command functions take GeckoDriver as the type of this and augment it via declare module"
+      },
+      {
+        "cycle": ["lib/driver.ts", "lib/method-map.ts"],
+        "reason": "The method map is typed against GeckoDriver"
+      }
+    ]
+  }
+}
