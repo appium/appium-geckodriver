@@ -1,3 +1,9 @@
+## [4.0.9](https://github.com/appium/appium-geckodriver/compare/v4.0.8...v4.0.9) (2026-12-11)
+
+### Miscellaneous Chores
+
+* add an architecture model and baseline checked by archward ([#220](https://github.com/appium/appium-geckodriver/issues/220)) ([c21c955](https://github.com/appium/appium-geckodriver/commit/c21c955ed3f26d4f0b24992285268bb631ae59d2))
+
 ## [4.0.8](https://github.com/appium/appium-geckodriver/compare/v4.0.7...v4.0.8) (2026-11-27)
 
 ### Miscellaneous Chores
