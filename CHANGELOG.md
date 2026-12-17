@@ -1,3 +1,9 @@
+## [4.0.10](https://github.com/appium/appium-geckodriver/compare/v4.0.9...v4.0.10) (2026-12-17)
+
+### Miscellaneous Chores
+
+* **deps:** bump appium-adb to v18 ([#221](https://github.com/appium/appium-geckodriver/issues/221)) ([f6a1ea0](https://github.com/appium/appium-geckodriver/commit/f6a1ea0a8fa06c1b87b8e6db24b841f2834a054a))
+
 ## [4.0.9](https://github.com/appium/appium-geckodriver/compare/v4.0.8...v4.0.9) (2026-12-11)
 
 ### Miscellaneous Chores
