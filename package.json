@@ -62,7 +62,7 @@
     "e2e-test": "npm run build && node --enable-source-maps --test --test-timeout=300000 \"build/test/functional/**/*.test.js\""
   },
   "dependencies": {
-    "appium-adb": "^17.0.1",
+    "appium-adb": "^18.0.0",
     "asyncbox": "^7.0.0",
     "axios": "^1.16.1",
     "semver": "^7.6.3",
