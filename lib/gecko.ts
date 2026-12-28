@@ -29,6 +29,7 @@ class GeckoDriverProcess {
   private readonly verbosity?: string;
   private readonly androidStorage?: string;
   private readonly marionettePort?: number;
+  private readonly webSocketUrl?: boolean;
   private readonly geckodriverExecutable?: string;
   private _port?: number;
   private readonly log: AppiumLogger;
@@ -39,6 +40,7 @@ class GeckoDriverProcess {
     this.verbosity = opts.verbosity;
     this.androidStorage = opts.androidStorage;
     this.marionettePort = opts.marionettePort;
+    this.webSocketUrl = opts.webSocketUrl;
     this.geckodriverExecutable = opts.geckodriverExecutable;
     this._port = opts.systemPort;
     this.log = log;
@@ -97,6 +99,13 @@ class GeckoDriverProcess {
       args.push('--marionette-port', `${this.marionettePort ?? DEFAULT_MARIONETTE_PORT}`);
     } else if (this.marionettePort != null) {
       args.push('--marionette-port', `${this.marionettePort}`);
+    }
+    if (this.webSocketUrl && !this.noReset) {
+      // geckodriver serves WebDriver BiDi on the port 9222 unless it is told otherwise. Parallel
+      // sessions would then all return the BiDi URL of the browser that got this port first.
+      // An existing browser instance keeps the port it has been started with.
+      const webSocketPort = await net.getFreePort({host: GECKO_SERVER_HOSTNAME});
+      args.push('--websocket-port', `${webSocketPort}`);
     }
     /* #endregion */
 
