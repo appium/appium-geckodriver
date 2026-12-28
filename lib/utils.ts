@@ -1,9 +1,10 @@
 import path from 'node:path';
+import {pipeline} from 'node:stream/promises';
 import zlib from 'node:zlib';
 
 import type {StringRecord} from '@appium/types';
 import {STANDARD_CAPS} from 'appium/driver.js';
-import {fs, net, zip, tempDir} from 'appium/support.js';
+import {fs, net, system, zip, tempDir} from 'appium/support.js';
 import tar from 'tar-stream';
 
 const GECKO_CAP_PREFIXES = ['moz:'] as const;
@@ -47,37 +48,33 @@ export async function mkdirp(p: string): Promise<void> {
  */
 export async function extractFileFromTarGz(srcArchive: string, fileToExtract: string, dstPath: string): Promise<void> {
   const chunks: Buffer[] = [];
+  let found = false;
+  let mode: number | undefined;
   const extract = tar.extract();
-  const extractPromise = new Promise<void>((resolve, reject) => {
-    extract.on('entry', (header, stream, next) => {
-      if (header.name === fileToExtract) {
-        stream.on('data', (chunk: unknown) => {
-          chunks.push(chunk as Buffer);
-        });
-      }
-      stream.on('end', function () {
-        next();
+  extract.on('entry', (header, stream, next) => {
+    if (header.name === fileToExtract) {
+      chunks.length = 0;
+      found = true;
+      mode = header.mode;
+      stream.on('data', (chunk: unknown) => {
+        chunks.push(chunk as Buffer);
       });
-      stream.resume();
+    }
+    stream.on('end', () => {
+      next();
     });
-    extract.once('error', reject);
-    extract.once('finish', async () => {
-      if (chunks.length) {
-        try {
-          await fs.writeFile(dstPath, Buffer.concat(chunks));
-        } catch (e) {
-          return reject(e);
-        }
-      } else {
-        return reject(new Error(`The file '${fileToExtract}' could not be found in the '${srcArchive}' archive`));
-      }
-      resolve();
-    });
+    stream.resume();
   });
 
-  fs.createReadStream(srcArchive).pipe(zlib.createGunzip()).pipe(extract);
+  await pipeline(fs.createReadStream(srcArchive), zlib.createGunzip(), extract);
 
-  await extractPromise;
+  if (!found) {
+    throw new Error(`The file '${fileToExtract}' could not be found in the '${srcArchive}' archive`);
+  }
+  await fs.writeFile(dstPath, Buffer.concat(chunks));
+  if (mode !== undefined && !system.isWindows()) {
+    await fs.chmod(dstPath, mode & 0o755);
+  }
 }
 
 /**
