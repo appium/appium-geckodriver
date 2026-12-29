@@ -1,3 +1,9 @@
+## [4.0.11](https://github.com/appium/appium-geckodriver/compare/v4.0.10...v4.0.11) (2026-12-29)
+
+### Bug Fixes
+
+* give every BiDi session its own WebSocket port ([#223](https://github.com/appium/appium-geckodriver/issues/223)) ([dc58a80](https://github.com/appium/appium-geckodriver/commit/dc58a804cb1906b8a451ddffb7199ab7a1e18895))
+
 ## [4.0.10](https://github.com/appium/appium-geckodriver/compare/v4.0.9...v4.0.10) (2026-12-17)
 
 ### Miscellaneous Chores
