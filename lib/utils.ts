@@ -52,7 +52,9 @@ export async function extractFileFromTarGz(srcArchive: string, fileToExtract: st
   let mode: number | undefined;
   const extract = tar.extract();
   extract.on('entry', (header, stream, next) => {
-    if (header.name === fileToExtract) {
+    // Prevent uncaught entry errors when pipeline aborts mid-entry on older tar-stream versions
+    stream.on('error', () => {});
+    if (header.name === fileToExtract && (header.type === 'file' || header.type === 'contiguous-file')) {
       chunks.length = 0;
       found = true;
       mode = header.mode;
@@ -73,7 +75,17 @@ export async function extractFileFromTarGz(srcArchive: string, fileToExtract: st
   }
   await fs.writeFile(dstPath, Buffer.concat(chunks));
   if (mode !== undefined && !system.isWindows()) {
-    await fs.chmod(dstPath, mode & 0o755);
+    const targetMode = mode & 0o755;
+    try {
+      const currentMode = (await fs.stat(dstPath)).mode & 0o777;
+      if (currentMode !== targetMode) {
+        await fs.chmod(dstPath, targetMode);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') {
+        throw err;
+      }
+    }
   }
 }
 

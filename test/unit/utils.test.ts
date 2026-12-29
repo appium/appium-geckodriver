@@ -90,16 +90,42 @@ describe('extractFileFromTarGz', () => {
     }
   });
 
-  it('should reject cleanly when the archive is missing or corrupt', async () => {
+  it('should ignore symlink entries with the target name', async () => {
+    const tmpRoot = await tempDir.openDir();
+    try {
+      const archivePath = path.join(tmpRoot, 'symlink.tar.gz');
+      const dstPath = path.join(tmpRoot, 'geckodriver');
+      const pack = tar.pack();
+      pack.entry({name: 'geckodriver', type: 'symlink', linkname: '/etc/passwd'});
+      pack.finalize();
+      const chunks: Buffer[] = [];
+      for await (const chunk of pack) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+      }
+      await fs.writeFile(archivePath, zlib.gzipSync(Buffer.concat(chunks)));
+
+      await assert.rejects(extractFileFromTarGz(archivePath, 'geckodriver', dstPath), /could not be found/);
+    } finally {
+      await fs.rimraf(tmpRoot);
+    }
+  });
+
+  it('should reject cleanly when the archive is missing, corrupt, or truncated mid-entry', async () => {
     const tmpRoot = await tempDir.openDir();
     try {
       const missingArchive = path.join(tmpRoot, 'missing.tar.gz');
       const corruptArchive = path.join(tmpRoot, 'corrupt.tar.gz');
+      const validArchive = path.join(tmpRoot, 'valid.tar.gz');
+      const truncatedArchive = path.join(tmpRoot, 'truncated.tar.gz');
       const dstPath = path.join(tmpRoot, 'geckodriver');
       await fs.writeFile(corruptArchive, 'not a gzip archive');
+      await createTarGz(validArchive, [{name: 'geckodriver', content: 'x'.repeat(16384), mode: 0o755}]);
+      const fullBytes = await fs.readFile(validArchive);
+      await fs.writeFile(truncatedArchive, fullBytes.subarray(0, Math.floor(fullBytes.length / 2)));
 
       await assert.rejects(extractFileFromTarGz(missingArchive, 'geckodriver', dstPath), /ENOENT/);
       await assert.rejects(extractFileFromTarGz(corruptArchive, 'geckodriver', dstPath));
+      await assert.rejects(extractFileFromTarGz(truncatedArchive, 'geckodriver', dstPath));
     } finally {
       await fs.rimraf(tmpRoot);
     }
