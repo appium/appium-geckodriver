@@ -1,3 +1,5 @@
+import {constants as fsConstants} from 'node:fs';
+import {access as fsAccess} from 'node:fs/promises';
 import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import zlib from 'node:zlib';
@@ -84,6 +86,13 @@ export async function extractFileFromTarGz(srcArchive: string, fileToExtract: st
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EPERM') {
         throw err;
+      }
+      if ((targetMode & 0o111) !== 0) {
+        try {
+          await fsAccess(dstPath, fsConstants.X_OK);
+        } catch {
+          throw err;
+        }
       }
     }
   }

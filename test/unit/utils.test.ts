@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
 import path from 'node:path';
 import {describe, it} from 'node:test';
 import zlib from 'node:zlib';
@@ -119,7 +120,9 @@ describe('extractFileFromTarGz', () => {
       const truncatedArchive = path.join(tmpRoot, 'truncated.tar.gz');
       const dstPath = path.join(tmpRoot, 'geckodriver');
       await fs.writeFile(corruptArchive, 'not a gzip archive');
-      await createTarGz(validArchive, [{name: 'geckodriver', content: 'x'.repeat(16384), mode: 0o755}]);
+      await createTarGz(validArchive, [
+        {name: 'geckodriver', content: randomBytes(16384).toString('hex'), mode: 0o755},
+      ]);
       const fullBytes = await fs.readFile(validArchive);
       await fs.writeFile(truncatedArchive, fullBytes.subarray(0, Math.floor(fullBytes.length / 2)));
 
