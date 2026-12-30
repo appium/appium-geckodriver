@@ -1,9 +1,12 @@
+import {constants as fsConstants} from 'node:fs';
+import {access as fsAccess} from 'node:fs/promises';
 import path from 'node:path';
+import {pipeline} from 'node:stream/promises';
 import zlib from 'node:zlib';
 
 import type {StringRecord} from '@appium/types';
 import {STANDARD_CAPS} from 'appium/driver.js';
-import {fs, net, zip, tempDir} from 'appium/support.js';
+import {fs, net, system, zip, tempDir} from 'appium/support.js';
 import tar from 'tar-stream';
 
 const GECKO_CAP_PREFIXES = ['moz:'] as const;
@@ -47,37 +50,52 @@ export async function mkdirp(p: string): Promise<void> {
  */
 export async function extractFileFromTarGz(srcArchive: string, fileToExtract: string, dstPath: string): Promise<void> {
   const chunks: Buffer[] = [];
+  let found = false;
+  let mode: number | undefined;
   const extract = tar.extract();
-  const extractPromise = new Promise<void>((resolve, reject) => {
-    extract.on('entry', (header, stream, next) => {
-      if (header.name === fileToExtract) {
-        stream.on('data', (chunk: unknown) => {
-          chunks.push(chunk as Buffer);
-        });
-      }
-      stream.on('end', function () {
-        next();
+  extract.on('entry', (header, stream, next) => {
+    // Prevent uncaught entry errors when pipeline aborts mid-entry on older tar-stream versions
+    stream.on('error', () => {});
+    if (header.name === fileToExtract && (header.type === 'file' || header.type === 'contiguous-file')) {
+      chunks.length = 0;
+      found = true;
+      mode = header.mode;
+      stream.on('data', (chunk: unknown) => {
+        chunks.push(chunk as Buffer);
       });
-      stream.resume();
+    }
+    stream.on('end', () => {
+      next();
     });
-    extract.once('error', reject);
-    extract.once('finish', async () => {
-      if (chunks.length) {
-        try {
-          await fs.writeFile(dstPath, Buffer.concat(chunks));
-        } catch (e) {
-          return reject(e);
-        }
-      } else {
-        return reject(new Error(`The file '${fileToExtract}' could not be found in the '${srcArchive}' archive`));
-      }
-      resolve();
-    });
+    stream.resume();
   });
 
-  fs.createReadStream(srcArchive).pipe(zlib.createGunzip()).pipe(extract);
+  await pipeline(fs.createReadStream(srcArchive), zlib.createGunzip(), extract);
 
-  await extractPromise;
+  if (!found) {
+    throw new Error(`The file '${fileToExtract}' could not be found in the '${srcArchive}' archive`);
+  }
+  await fs.writeFile(dstPath, Buffer.concat(chunks));
+  if (mode !== undefined && !system.isWindows()) {
+    const targetMode = mode & 0o755;
+    try {
+      const currentMode = (await fs.stat(dstPath)).mode & 0o777;
+      if (currentMode !== targetMode) {
+        await fs.chmod(dstPath, targetMode);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') {
+        throw err;
+      }
+      if ((targetMode & 0o111) !== 0) {
+        try {
+          await fsAccess(dstPath, fsConstants.X_OK);
+        } catch {
+          throw err;
+        }
+      }
+    }
+  }
 }
 
 /**
