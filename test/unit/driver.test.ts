@@ -116,6 +116,10 @@ describe('GeckoDriver', () => {
     assert.ok(sessionId);
     assert.equal(caps.browserName, 'firefox');
     assert.equal(startMock.mock.callCount(), 1);
+    assert.deepEqual(startMock.mock.calls[0].arguments, [
+      {platformName: 'linux', browserName: 'firefox'},
+      {reqBasePath: driver.basePath},
+    ]);
     assert.equal(driver.proxyActive(), true);
     assert.equal(driver.bidiProxyUrl, 'ws://127.0.0.1:9333/session/xyz');
     assert.equal(typeof driver.proxyReqRes, 'function');
@@ -123,6 +127,7 @@ describe('GeckoDriver', () => {
     await driver.deleteSession();
 
     assert.equal(stopMock.mock.callCount(), 1);
+    assert.equal(driver.sessionId, null);
     assert.equal(driver.proxyActive(), false);
     assert.equal(driver.bidiProxyUrl, null);
     assert.throws(() => driver.gecko, /not initialized/i);
@@ -146,6 +151,7 @@ describe('GeckoDriver', () => {
     );
 
     assert.equal(stopMock.mock.callCount(), 1);
+    assert.equal(driver.sessionId, null);
     assert.equal(driver.proxyActive(), false);
     assert.equal(driver.bidiProxyUrl, null);
     assert.throws(() => driver.gecko, /not initialized/i);

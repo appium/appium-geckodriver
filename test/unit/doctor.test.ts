@@ -136,6 +136,7 @@ describe('androidHomeCheck', () => {
         const result = await androidHomeCheck.diagnose();
         assert.equal(result.ok, false);
         assert.equal(result.optional, true);
+        assert.match(result.message, /does not exist/);
       });
     });
   });
@@ -148,6 +149,7 @@ describe('androidHomeCheck', () => {
         const result = await androidHomeCheck.diagnose();
         assert.equal(result.ok, false);
         assert.equal(result.optional, true);
+        assert.match(result.message, /expected to be a valid folder/);
       });
     });
   });
@@ -186,6 +188,7 @@ describe('androidSdkCheck', () => {
         const result = await androidSdkCheck.diagnose();
         assert.equal(result.ok, false);
         assert.equal(result.optional, true);
+        assert.match(result.message, /adb, emulator could NOT be found/);
       });
     });
   });
