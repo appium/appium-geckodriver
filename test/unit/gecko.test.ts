@@ -18,29 +18,44 @@ const {randomUUID} = require('node:crypto');
 const args = process.argv.slice(2);
 const valueOf = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const webSocketPort = valueOf('--websocket-port') ?? '9222';
+const bindDelayMs = Number(process.env.FAKE_GECKO_BIND_DELAY_MS ?? '0');
 
-http
-  .createServer((req, res) => {
+const startServer = () => {
+  const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      let status = 200;
       let value = null;
       if (req.method === 'GET' && req.url === '/status') {
         value = {ready: true, message: ''};
       } else if (req.method === 'POST' && req.url === '/session') {
         const requestedCaps = JSON.parse(Buffer.concat(chunks).toString()).capabilities.alwaysMatch;
-        const sessionId = randomUUID();
-        const capabilities = {browserName: 'firefox', 'test:args': args};
-        if (requestedCaps.webSocketUrl) {
-          capabilities.webSocketUrl = 'ws://127.0.0.1:' + webSocketPort + '/session/' + sessionId;
+        if (requestedCaps['moz:failSession']) {
+          status = 500;
+          value = {error: 'session not created', message: 'simulated session failure', stacktrace: ''};
+        } else {
+          const sessionId = randomUUID();
+          const capabilities = {browserName: 'firefox', 'test:args': args};
+          if (requestedCaps.webSocketUrl) {
+            capabilities.webSocketUrl = 'ws://127.0.0.1:' + webSocketPort + '/session/' + sessionId;
+          }
+          value = {sessionId, capabilities};
         }
-        value = {sessionId, capabilities};
       }
-      res.writeHead(200, {'content-type': 'application/json; charset=utf-8'});
+      res.writeHead(status, {'content-type': 'application/json; charset=utf-8'});
       res.end(JSON.stringify({value}));
     });
-  })
-  .listen(Number(valueOf('-p')), '127.0.0.1');
+  });
+  server.on('error', () => process.exit(1));
+  server.listen(Number(valueOf('-p')), '127.0.0.1');
+};
+
+if (bindDelayMs > 0) {
+  setTimeout(startServer, bindDelayMs);
+} else {
+  startServer();
+}
 process.on('SIGTERM', () => process.exit(0));
 `;
 
@@ -82,9 +97,17 @@ describe('GeckoDriverServer', {skip: process.platform === 'win32'}, () => {
     return capabilities;
   }
 
-  function webSocketPortArg(capabilities: StringRecord): string | undefined {
+  function argValue(capabilities: StringRecord, flag: string): string | undefined {
     const args: string[] = capabilities['test:args'];
-    return args.includes('--websocket-port') ? args[args.indexOf('--websocket-port') + 1] : undefined;
+    return args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+  }
+
+  function webSocketPortArg(capabilities: StringRecord): string | undefined {
+    return argValue(capabilities, '--websocket-port');
+  }
+
+  function portArg(capabilities: StringRecord): string | undefined {
+    return argValue(capabilities, '-p');
   }
 
   it('should give each of the parallel BiDi sessions its own WebSocket port', async () => {
@@ -110,5 +133,38 @@ describe('GeckoDriverServer', {skip: process.platform === 'win32'}, () => {
 
     assert.ok(capabilities['test:args'].includes('--connect-existing'));
     assert.equal(webSocketPortArg(capabilities), undefined);
+  });
+
+  it('should assign distinct ports when parallel sessions bind slowly', async () => {
+    const prevDelay = process.env.FAKE_GECKO_BIND_DELAY_MS;
+    process.env.FAKE_GECKO_BIND_DELAY_MS = '200';
+    try {
+      const caps = {browserName: 'firefox', webSocketUrl: true};
+      const results = await Promise.all([startSession(caps), startSession(caps), startSession(caps)]);
+
+      const driverPorts = results.map((capabilities) => portArg(capabilities));
+      const wsPorts = results.map((capabilities) => new URL(capabilities.webSocketUrl).port);
+      assert.equal(new Set(driverPorts).size, 3);
+      assert.equal(new Set(wsPorts).size, 3);
+      for (let i = 0; i < results.length; i++) {
+        assert.equal(webSocketPortArg(results[i]), wsPorts[i]);
+      }
+    } finally {
+      if (prevDelay === undefined) {
+        delete process.env.FAKE_GECKO_BIND_DELAY_MS;
+      } else {
+        process.env.FAKE_GECKO_BIND_DELAY_MS = prevDelay;
+      }
+    }
+  });
+
+  it('should stop the geckodriver process if session creation fails', async () => {
+    const caps = {browserName: 'firefox', 'moz:failSession': true, geckodriverExecutable};
+    const server = new GeckoDriverServer(SILENT_LOG, caps);
+    servers.push(server);
+
+    await assert.rejects(server.start(formatCapsForServer(caps)), /simulated session failure/);
+    assert.equal(server.isRunning, false);
+    assert.throws(() => server.proxy, /not initialized/);
   });
 });

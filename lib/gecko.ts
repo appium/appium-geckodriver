@@ -12,11 +12,30 @@ import {VERBOSITY} from './constants.js';
 
 const GD_BINARY = `geckodriver${system.isWindows() ? '.exe' : ''}`;
 const STARTUP_TIMEOUT_MS = 10000; // 10 seconds
+const STARTUP_STATUS_TIMEOUT_MS = 1000;
 const GECKO_PORT_RANGE: [number, number] = [5200, 5300];
 const GECKO_SERVER_GUARD = util.getLockFileGuard(path.resolve(os.tmpdir(), 'gecko_server_guard.lock'), {
-  timeout: 5,
+  // Exceed STARTUP_TIMEOUT_MS so a live startup is not evicted by tryRecovery across processes.
+  // Note: util.getLockFileGuard does not inspect owner PIDs, so tryRecovery can still break a lock
+  // held longer than this timeout by another process (e.g. a crashed process leaves a stale lock).
+  timeout: Math.ceil(STARTUP_TIMEOUT_MS / 1000) + 5,
   tryRecovery: true,
 });
+let dynamicPortQueue: Promise<void> = Promise.resolve();
+
+async function withDynamicPortLock<T>(behavior: () => Promise<T>): Promise<T> {
+  let release: () => void = () => {};
+  const previous = dynamicPortQueue;
+  dynamicPortQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return (await GECKO_SERVER_GUARD(behavior)) as T;
+  } finally {
+    release();
+  }
+}
 const DEFAULT_MARIONETTE_PORT = 2828;
 export const GECKO_SERVER_HOSTNAME = '127.0.0.1';
 
@@ -31,6 +50,7 @@ class GeckoDriverProcess {
   private readonly marionettePort?: number;
   private readonly webSocketUrl?: boolean;
   private readonly geckodriverExecutable?: string;
+  private readonly hasExplicitPort: boolean;
   private _port?: number;
   private readonly log: AppiumLogger;
   private _proc: SubProcess | null = null;
@@ -42,6 +62,7 @@ class GeckoDriverProcess {
     this.marionettePort = opts.marionettePort;
     this.webSocketUrl = opts.webSocketUrl;
     this.geckodriverExecutable = opts.geckodriverExecutable;
+    this.hasExplicitPort = Boolean(opts.systemPort);
     this._port = opts.systemPort;
     this.log = log;
   }
@@ -58,24 +79,31 @@ class GeckoDriverProcess {
     return this._proc;
   }
 
+  resetDynamicPort(): void {
+    if (!this.hasExplicitPort) {
+      this._port = undefined;
+    }
+  }
+
   async init(): Promise<void> {
     if (this.isRunning) {
       return;
     }
 
     if (!this._port) {
-      await GECKO_SERVER_GUARD(async () => {
-        const [startPort, endPort] = GECKO_PORT_RANGE;
-        try {
-          this._port = await net.getFreePort({port: [startPort, endPort]});
-        } catch {
-          throw new Error(
-            `Cannot find any free port in range ${startPort}..${endPort}. ` +
-              `Double check the processes that are locking ports within this range and terminate ` +
-              `these which are not needed anymore or set any free port number to the 'systemPort' capability`,
-          );
-        }
-      });
+      const [startPort, endPort] = GECKO_PORT_RANGE;
+      try {
+        this._port = await net.getFreePort({
+          port: [startPort, endPort],
+          host: GECKO_SERVER_HOSTNAME,
+        });
+      } catch {
+        throw new Error(
+          `Cannot find any free port in range ${startPort}..${endPort}. ` +
+            `Double check the processes that are locking ports within this range and terminate ` +
+            `these which are not needed anymore or set any free port number to the 'systemPort' capability`,
+        );
+      }
     }
 
     const driverBin = await this.resolveGeckodriverBinary();
@@ -125,6 +153,11 @@ class GeckoDriverProcess {
     });
     this.log.info(`Starting '${driverBin}' with args ${JSON.stringify(args)}`);
     await this._proc.start(0);
+    const pid = this._proc.pid;
+    if (pid) {
+      RUNNING_PROCESS_IDS.push(pid);
+      this._proc.once('exit', () => removeRunningProcessId(pid));
+    }
   }
 
   async stop(): Promise<void> {
@@ -222,34 +255,64 @@ export class GeckoDriverServer {
   }
 
   async start(geckoCaps: StringRecord, opts: SessionOptions = {}): Promise<StringRecord> {
-    await this._process.init();
-
-    const proxyOpts: any = {
-      server: GECKO_SERVER_HOSTNAME,
-      port: this._process.port,
-      log: this.log,
-      base: '',
-      keepAlive: true,
-    };
-    if (opts.reqBasePath) {
-      proxyOpts.reqBasePath = opts.reqBasePath;
-    }
-    this._proxy = new GeckoProxy(proxyOpts);
-    this._proxy.didProcessExit = false;
-    this._process?.proc?.on('exit', () => {
-      if (this._proxy) {
-        this._proxy.didProcessExit = true;
-      }
-    });
+    const startProcess = () => this.startProcessAndWaitForStatus(opts);
+    // Serialize dynamic startups in-process first (so N parallel calls do not race the lockfile
+    // timeout) and hold the lockfile until geckodriver answers /status so another process cannot
+    // pick the same port before the previous process binds it.
+    const proxy = this._process.port ? await startProcess() : await withDynamicPortLock(startProcess);
 
     try {
+      return (await proxy.command('/session', 'POST', {
+        capabilities: {
+          firstMatch: [{}],
+          alwaysMatch: geckoCaps,
+        },
+      })) as StringRecord;
+    } catch (e) {
+      await this.stop();
+      throw e;
+    }
+  }
+
+  private async startProcessAndWaitForStatus(opts: SessionOptions): Promise<GeckoProxy> {
+    try {
+      await this._process.init();
+      const proc = this._process.proc;
+      if (!this._process.isRunning || !proc) {
+        throw new Error(`${GD_BINARY} exited before becoming ready`);
+      }
+
+      const proxyOpts: any = {
+        server: GECKO_SERVER_HOSTNAME,
+        port: this._process.port,
+        log: this.log,
+        base: '',
+        keepAlive: true,
+      };
+      if (opts.reqBasePath) {
+        proxyOpts.reqBasePath = opts.reqBasePath;
+      }
+      const proxy = new GeckoProxy(proxyOpts);
+      const defaultTimeout = proxy.timeout;
+      proxy.didProcessExit = false;
+      this._proxy = proxy;
+      proc.once('exit', () => {
+        proxy.didProcessExit = true;
+      });
+
+      const deadline = Date.now() + STARTUP_TIMEOUT_MS;
       await waitForCondition(
         async () => {
+          const remainingMs = deadline - Date.now();
+          if (remainingMs <= 0) {
+            return false;
+          }
+          proxy.timeout = Math.min(STARTUP_STATUS_TIMEOUT_MS, remainingMs);
           try {
-            await this._proxy?.command('/status', 'GET');
+            await proxy.command('/status', 'GET');
             return true;
           } catch (err: any) {
-            if (this._proxy?.didProcessExit) {
+            if (proxy.didProcessExit) {
               throw new Error(err.message, {cause: err});
             }
             return false;
@@ -257,14 +320,22 @@ export class GeckoDriverServer {
         },
         {
           waitMs: STARTUP_TIMEOUT_MS,
-          intervalMs: 1000,
+          intervalMs: 100,
         },
       );
+      proxy.timeout = defaultTimeout;
+      return proxy;
     } catch (e: any) {
+      const pid = this._process.proc?.pid;
       if (this._process.isRunning) {
-        // avoid "frozen" processes,
+        // avoid "frozen" processes
         await this._process.kill();
       }
+      if (pid && !this._process.isRunning) {
+        removeRunningProcessId(pid);
+      }
+      this._proxy = null;
+      this._process.resetDynamicPort();
       if (e instanceof ConditionUnmetError) {
         throw new Error(
           `Gecko Driver server is not listening within ${STARTUP_TIMEOUT_MS}ms timeout. ` +
@@ -274,23 +345,13 @@ export class GeckoDriverServer {
       }
       throw e;
     }
-    const pid = this._process.proc?.pid;
-    if (pid) {
-      RUNNING_PROCESS_IDS.push(pid);
-      this._process.proc?.on('exit', () => removeRunningProcessId(pid));
-    }
-
-    return (await this._proxy.command('/session', 'POST', {
-      capabilities: {
-        firstMatch: [{}],
-        alwaysMatch: geckoCaps,
-      },
-    })) as StringRecord;
   }
 
   async stop(): Promise<void> {
     if (!this.isRunning) {
       this.log.info(`Gecko Driver session cannot be stopped, because the server is not running`);
+      this._proxy = null;
+      this._process.resetDynamicPort();
       return;
     }
 
@@ -307,6 +368,9 @@ export class GeckoDriverServer {
     } catch (e: any) {
       this.log.warn(`Gecko Driver process cannot be stopped (${e.message}). Killing it forcefully`);
       await this._process.kill();
+    } finally {
+      this._proxy = null;
+      this._process.resetDynamicPort();
     }
   }
 }
